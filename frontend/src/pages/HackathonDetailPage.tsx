@@ -13,7 +13,8 @@ import {
   AlertTriangle,
   PlusCircle,
   ArrowLeft,
-  Check
+  Check,
+  Trash2
 } from 'lucide-react';
 import { Hackathon, Team } from '../types';
 import { api } from '../services/api';
@@ -38,6 +39,9 @@ export const HackathonDetailPage: React.FC<HackathonDetailPageProps> = ({ onOpen
   const [error, setError] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Report Modal State
   const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
@@ -110,6 +114,25 @@ export const HackathonDetailPage: React.FC<HackathonDetailPageProps> = ({ onOpen
     navigator.clipboard.writeText(window.location.href);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
+  };
+
+  const handleDelete = async () => {
+    if (!hackathon || deleting) return;
+
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteHackathon(hackathon.id);
+      setDeleteModalOpen(false);
+      navigate('/hackathons', {
+        replace: true,
+        state: { deletionSuccess: true },
+      });
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Failed to delete the hackathon. Please try again.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleReportSubmit = async (e: React.FormEvent) => {
@@ -230,6 +253,19 @@ export const HackathonDetailPage: React.FC<HackathonDetailPageProps> = ({ onOpen
                 {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
                 <span>{copied ? 'Link Copied!' : 'Share'}</span>
               </button>
+
+              {hackathon.is_owner && (
+                <button
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteModalOpen(true);
+                  }}
+                  className="p-3 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 transition-all flex items-center gap-2 text-xs font-bold"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Delete</span>
+                </button>
+              )}
 
               {/* Official Registration CTA Redirect */}
               {hackathon.is_quarantined ? (
@@ -497,6 +533,56 @@ export const HackathonDetailPage: React.FC<HackathonDetailPageProps> = ({ onOpen
                 </div>
               </form>
             )}
+
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRMATION MODAL */}
+      {deleteModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-hackathon-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+        >
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-slate-200">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <h3 id="delete-hackathon-title" className="text-base font-bold text-slate-900">
+                Delete this hackathon?
+              </h3>
+            </div>
+            <p className="text-sm text-slate-600 mb-5">
+              Are you sure you want to delete this hackathon? This action cannot be undone.
+            </p>
+
+            {deleteError && (
+              <div role="alert" className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteModalOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDelete}
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg disabled:opacity-50"
+              >
+                {deleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
           </div>
         </div>
       )}

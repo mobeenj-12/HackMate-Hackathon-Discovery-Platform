@@ -52,6 +52,7 @@ export interface Hackathon {
   status: HackathonStatus;
   status_label: string;
   is_community_submitted: boolean;
+  is_owner: boolean;
   last_checked_at?: string | null;
   created_at: string;
   updated_at: string;

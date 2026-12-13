@@ -33,6 +33,7 @@ export const NotificationsPage: React.FC = () => {
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
       );
+      window.dispatchEvent(new Event('hackmate-notifications-updated'));
     } catch (_) {}
   };
 
@@ -40,6 +41,7 @@ export const NotificationsPage: React.FC = () => {
     try {
       await api.markAllNotificationsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      window.dispatchEvent(new Event('hackmate-notifications-updated'));
     } catch (_) {}
   };
 

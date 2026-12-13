@@ -84,6 +84,11 @@ def enrich_hackathon(hackathon: Hackathon, db: Session, current_user_id: Optiona
         status=status_code,
         status_label=status_label,
         is_community_submitted=hackathon.is_community_submitted,
+        is_owner=bool(
+            current_user_id
+            and hackathon.created_by_user_id
+            and current_user_id == hackathon.created_by_user_id
+        ),
         last_checked_at=hackathon.last_checked_at,
         created_at=hackathon.created_at,
         updated_at=hackathon.updated_at,
@@ -347,6 +352,29 @@ def submit_community_hackathon(
     db.refresh(new_hackathon)
 
     return enrich_hackathon(new_hackathon, db, user_id)
+
+@router.delete("/{hackathon_id}", status_code=status.HTTP_200_OK)
+def delete_community_hackathon(
+    hackathon_id: str,
+    payload: Dict[str, Any] = Depends(get_current_user_payload),
+    db: Session = Depends(get_db)
+):
+    """Deletes a community hackathon only when the authenticated user is its creator."""
+    hackathon = db.query(Hackathon).filter(Hackathon.id == hackathon_id).first()
+    if not hackathon:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hackathon not found.")
+
+    user_id = payload.get("sub")
+    if not user_id or hackathon.created_by_user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the hackathon creator can delete this hackathon."
+        )
+
+    db.delete(hackathon)
+    db.commit()
+
+    return {"status": "success", "message": "Hackathon deleted successfully."}
 
 @router.post("/{hackathon_id}/report", status_code=status.HTTP_201_CREATED)
 def report_hackathon_issue(

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   Search,
   Filter,
@@ -21,6 +21,10 @@ interface HackathonsPageProps {
 
 export const HackathonsPage: React.FC<HackathonsPageProps> = ({ onOpenAuth }) => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const deletionSuccess = Boolean(
+    (location.state as { deletionSuccess?: boolean } | null)?.deletionSuccess
+  );
 
   const [hackathons, setHackathons] = useState<Hackathon[]>([]);
   const [total, setTotal] = useState<number>(0);
@@ -156,6 +160,15 @@ export const HackathonsPage: React.FC<HackathonsPageProps> = ({ onOpenAuth }) =>
         {syncMessage && (
           <div className="mb-4 px-4 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-center justify-between animate-fadeIn">
             <span>{syncMessage}</span>
+          </div>
+        )}
+
+        {deletionSuccess && (
+          <div
+            role="status"
+            className="mb-4 px-4 py-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold"
+          >
+            Hackathon deleted successfully.
           </div>
         )}
 

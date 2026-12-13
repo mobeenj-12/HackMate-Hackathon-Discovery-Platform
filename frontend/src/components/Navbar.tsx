@@ -28,13 +28,19 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
   const location = useLocation();
 
   useEffect(() => {
-    if (isAuthenticated) {
+    const refreshUnreadCount = () => {
+      if (!isAuthenticated) {
+        setUnreadCount(0);
+        return;
+      }
       api.getUnreadNotificationCount()
         .then(res => setUnreadCount(res.unread_count))
         .catch(() => {});
-    } else {
-      setUnreadCount(0);
-    }
+    };
+
+    refreshUnreadCount();
+    window.addEventListener('hackmate-notifications-updated', refreshUnreadCount);
+    return () => window.removeEventListener('hackmate-notifications-updated', refreshUnreadCount);
   }, [isAuthenticated, location.pathname]);
 
   const navLinks = [

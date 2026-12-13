@@ -1,5 +1,6 @@
 import asyncio
 import pytest
+import uuid
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 import backend.app.main as main
@@ -107,3 +108,72 @@ def test_authenticated_saved_hackathon_flow():
     # Remove
     del_res = client.delete("/api/v1/saved/sih-2026-national", headers=headers)
     assert del_res.status_code == 200
+
+def test_hackathon_owner_delete_authorization():
+    owner_headers = {
+        "Authorization": "Bearer dev_user_aarav_sharma:aarav@college.edu:Aarav Sharma"
+    }
+    other_headers = {
+        "Authorization": "Bearer dev_user_priya_patel:priya@college.edu:Priya Patel"
+    }
+    unique = uuid.uuid4().hex[:10]
+    payload = {
+        "title": f"Owner Delete Test {unique}",
+        "organizer": "HackMate Test Organizer",
+        "official_url": f"https://example.com/hackathon-{unique}",
+        "description": "A test hackathon used to verify owner-only deletion.",
+        "mode": "Online",
+        "category": "Software",
+        "eligibility": "Open to All College Students",
+        "min_team_size": 1,
+        "max_team_size": 4,
+        "required_skills": ["Python"],
+    }
+
+    with patch("backend.app.api.hackathons.is_safe_external_url", return_value=(True, "URL is safe")):
+        create_res = client.post("/api/v1/hackathons", headers=owner_headers, json=payload)
+
+    assert create_res.status_code == 201
+    hackathon_id = create_res.json()["id"]
+
+    owner_detail = client.get(
+        f"/api/v1/hackathons/{hackathon_id}",
+        headers=owner_headers
+    )
+    other_detail = client.get(
+        f"/api/v1/hackathons/{hackathon_id}",
+        headers=other_headers
+    )
+    assert owner_detail.status_code == 200
+    assert owner_detail.json()["is_owner"] is True
+    assert other_detail.status_code == 200
+    assert other_detail.json()["is_owner"] is False
+
+    unauthenticated = client.delete(f"/api/v1/hackathons/{hackathon_id}")
+    assert unauthenticated.status_code == 401
+
+    forbidden = client.delete(
+        f"/api/v1/hackathons/{hackathon_id}",
+        headers=other_headers
+    )
+    assert forbidden.status_code == 403
+
+    missing = client.delete(
+        "/api/v1/hackathons/non-existent-hackathon",
+        headers=owner_headers
+    )
+    assert missing.status_code == 404
+
+    deleted = client.delete(
+        f"/api/v1/hackathons/{hackathon_id}",
+        headers=owner_headers
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["status"] == "success"
+
+    detail_after_delete = client.get(f"/api/v1/hackathons/{hackathon_id}")
+    assert detail_after_delete.status_code == 404
+
+    listing = client.get("/api/v1/hackathons?page_size=50")
+    assert listing.status_code == 200
+    assert hackathon_id not in [item["id"] for item in listing.json()["items"]]

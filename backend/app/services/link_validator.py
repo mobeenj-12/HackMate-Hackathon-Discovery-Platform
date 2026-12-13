@@ -19,8 +19,10 @@ def is_safe_ip_address(ip_str: str) -> bool:
                 embedded_ipv4.is_link_local or embedded_ipv4.is_multicast or
                 embedded_ipv4.is_reserved):
             return False
+        return True
 
-    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast:
+    if (ip.is_private or ip.is_loopback or ip.is_link_local or
+            ip.is_multicast or ip.is_unspecified or ip.is_reserved):
         return False
 
     return True
@@ -37,8 +39,9 @@ def is_safe_external_url(url: str) -> Tuple[bool, str]:
     url = url.strip()
     try:
         parsed = urllib.parse.urlparse(url)
-    except Exception as e:
-        return False, f"Invalid URL structure: {e}"
+        parsed.port
+    except (ValueError, urllib.parse.ParseError) as exc:
+        return False, f"Invalid URL structure: {exc}"
 
     if parsed.scheme.lower() not in ("http", "https"):
         return False, "URL scheme must be HTTP or HTTPS."
@@ -47,10 +50,28 @@ def is_safe_external_url(url: str) -> Tuple[bool, str]:
     if not hostname:
         return False, "URL must contain a valid domain name."
 
+    if parsed.username or parsed.password:
+        return False, "URL must not contain embedded credentials."
+
     # Deny standard localhost references
     lower_host = hostname.lower()
     if lower_host in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal"):
         return False, "Access to private or local addresses is prohibited."
+
+    if any(character.isspace() for character in lower_host):
+        return False, "URL contains an invalid hostname."
+
+    try:
+        ipaddress.ip_address(lower_host)
+    except ValueError:
+        normalized_host = lower_host.rstrip(".")
+        labels = normalized_host.split(".")
+        if (not normalized_host or len(normalized_host) > 253 or
+                any(not label or len(label) > 63 or
+                    not all(char.isalnum() or char == "-" for char in label) or
+                    label.startswith("-") or label.endswith("-")
+                    for label in labels)):
+            return False, "URL contains an invalid hostname."
 
     # Resolve hostname to verify IP range
     try:
@@ -75,18 +96,41 @@ async def verify_url_reachable(url: str, timeout_seconds: float = 4.0) -> Tuple[
     if not safe:
         return False, msg
 
+    current_url = url
     try:
-        async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True, max_redirects=3) as client:
-            response = await client.head(url)
-            # Some servers block HEAD, fallback to GET with stream
-            if response.status_code in [403, 405]:
-                response = await client.get(url, headers={"User-Agent": "HackMateBot/1.0 (+https://hackmate.student)"})
-            
-            if response.status_code < 400:
-                return True, f"Link reachable (HTTP {response.status_code})"
-            else:
+        async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False) as client:
+            for _ in range(4):
+                safe, msg = is_safe_external_url(current_url)
+                if not safe:
+                    return False, msg
+
+                response = await client.head(current_url)
+                if response.status_code in [403, 405]:
+                    async with client.stream(
+                        "GET",
+                        current_url,
+                        headers={"User-Agent": "HackMateBot/1.0 (+https://hackmate.student)"}
+                    ) as streamed_response:
+                        response = streamed_response
+                        bytes_read = 0
+                        async for chunk in streamed_response.aiter_bytes():
+                            bytes_read += len(chunk)
+                            if bytes_read > 64 * 1024:
+                                break
+
+                if response.is_redirect:
+                    location = response.headers.get("location")
+                    if not location:
+                        return False, "Redirect did not provide a destination."
+                    current_url = urllib.parse.urljoin(current_url, location)
+                    continue
+
+                if response.status_code < 400:
+                    return True, f"Link reachable (HTTP {response.status_code})"
                 return False, f"Link returned error status {response.status_code}"
+
+            return False, "Too many redirects."
     except httpx.TimeoutException:
         return False, "Connection timed out."
-    except Exception as e:
-        return False, f"Connection failed: {str(e)}"
+    except httpx.HTTPError:
+        return False, "Connection failed."

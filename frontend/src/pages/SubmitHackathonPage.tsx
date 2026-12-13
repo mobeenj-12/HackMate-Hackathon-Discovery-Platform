@@ -10,12 +10,75 @@ import {
   CheckCircle2,
   ExternalLink
 } from 'lucide-react';
-import { api } from '../services/api';
+import { api, ApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 interface SubmitHackathonPageProps {
   onOpenAuth: () => void;
 }
+
+type SubmitField = 'title' | 'organizer' | 'official_url' | 'description' | 'registration_deadline' | 'event_end';
+type FieldErrors = Partial<Record<SubmitField, string>>;
+
+const getUrlAssessment = (value: string): { error?: string; warning?: string } => {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return { error: 'Please provide the official hackathon registration link.' };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) {
+      return { error: 'Please enter a valid registration URL.' };
+    }
+
+    const hostname = parsed.hostname.toLowerCase();
+    if (parsed.username || parsed.password ||
+        /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|::1)/.test(hostname) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
+        hostname === 'metadata.google.internal' ||
+        hostname.includes('xn--')) {
+      return { warning: 'This link appears potentially unsafe. Please provide the official registration page.' };
+    }
+
+    if (parsed.protocol === 'http:') {
+      return { warning: 'This link does not use HTTPS. Please verify the website before continuing.' };
+    }
+
+    return {
+      warning: 'The link format is valid, but its authenticity has not been confirmed. Verify the official organizer before registering.'
+    };
+  } catch {
+    return { error: 'This link doesn’t appear to be a valid URL. Please check it.' };
+  }
+};
+
+const getServerFieldMessage = (field: SubmitField, detail: unknown): string | null => {
+  if (!Array.isArray(detail)) return null;
+
+  const fieldError = detail.find((item) => {
+    const loc = item?.loc;
+    return Array.isArray(loc) && loc[loc.length - 1] === field;
+  });
+  if (!fieldError) return null;
+
+  const errorType = fieldError.type;
+  const messages: Record<SubmitField, string> = {
+    title: errorType === 'string_too_short'
+      ? 'Hackathon title must contain at least 3 characters.'
+      : 'Please enter the hackathon title.',
+    organizer: errorType === 'string_too_short'
+      ? 'Organizer name must contain at least 2 characters.'
+      : "Please enter the organizer's name.",
+    official_url: 'Please enter a valid registration URL.',
+    description: errorType === 'string_too_short'
+      ? 'Description must contain at least 10 characters.'
+      : 'Please provide a description of the hackathon.',
+    registration_deadline: 'Please enter a valid registration deadline.',
+    event_end: 'Please enter a valid event end date.',
+  };
+  return messages[field];
+};
 
 export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpenAuth }) => {
   const { isAuthenticated } = useAuth();
@@ -43,11 +106,47 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [createdHackathonId, setCreatedHackathonId] = useState<string | null>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (name in fieldErrors) {
+      setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
+    }
+    if (error) setError(null);
+  };
+
+  const validateForm = (): FieldErrors => {
+    const errors: FieldErrors = {};
+    const title = formData.title.trim();
+    const organizer = formData.organizer.trim();
+    const description = formData.description.trim();
+
+    if (!title) errors.title = 'Please enter the hackathon title.';
+    else if (title.length < 3) errors.title = 'Hackathon title must contain at least 3 characters.';
+
+    if (!organizer) errors.organizer = "Please enter the organizer's name.";
+    else if (organizer.length < 2) errors.organizer = "Organizer name must contain at least 2 characters.";
+
+    const urlAssessment = getUrlAssessment(formData.official_url);
+    if (urlAssessment.error) errors.official_url = urlAssessment.error;
+
+    if (!description) errors.description = 'Please provide a description of the hackathon.';
+    else if (description.length < 10) errors.description = 'Description must contain at least 10 characters.';
+
+    if (formData.registration_start && formData.registration_deadline &&
+        new Date(formData.registration_start) > new Date(formData.registration_deadline)) {
+      errors.registration_deadline = 'Registration deadline must be after the registration start date.';
+    }
+
+    if (formData.event_start && formData.event_end &&
+        new Date(formData.event_start) > new Date(formData.event_end)) {
+      errors.event_end = 'Event end date must be after the event start date.';
+    }
+
+    return errors;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -58,23 +157,15 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
     }
 
     setError(null);
+    setFieldErrors({});
     setSubmitting(true);
 
-    // Front-end date sanity check
-    if (formData.registration_start && formData.registration_deadline) {
-      if (new Date(formData.registration_start) > new Date(formData.registration_deadline)) {
-        setError('Registration start date cannot be later than registration deadline.');
-        setSubmitting(false);
-        return;
-      }
-    }
-
-    if (formData.event_start && formData.event_end) {
-      if (new Date(formData.event_start) > new Date(formData.event_end)) {
-        setError('Event start date cannot be later than event end date.');
-        setSubmitting(false);
-        return;
-      }
+    const validationErrors = validateForm();
+    if (Object.keys(validationErrors).length > 0) {
+      setFieldErrors(validationErrors);
+      setError('Please correct the highlighted fields before submitting.');
+      setSubmitting(false);
+      return;
     }
 
     const skillsArray = formData.required_skills
@@ -105,8 +196,42 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
 
       const res = await api.submitHackathon(payload);
       setCreatedHackathonId(res.id);
-    } catch (err: any) {
-      setError(err?.message || 'Failed to submit hackathon. Please check the fields.');
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        const serverFieldErrors: FieldErrors = {};
+        (['title', 'organizer', 'official_url', 'description', 'registration_deadline', 'event_end'] as SubmitField[])
+          .forEach((field) => {
+            const message = getServerFieldMessage(field, err.detail);
+            if (message) serverFieldErrors[field] = message;
+          });
+
+        if (Object.keys(serverFieldErrors).length > 0) {
+          setFieldErrors(serverFieldErrors);
+          setError('Please correct the highlighted fields before submitting.');
+        } else if (err.status === 409 ||
+                   (typeof err.detail === 'string' && err.detail.toLowerCase().includes('already'))) {
+          setError('This hackathon or registration link has already been submitted.');
+        } else if (err.status === 401 || err.status === 403) {
+          setError('Please sign in again before submitting this hackathon.');
+        } else if (err.status === 400 && typeof err.detail === 'string') {
+          const detail = err.detail.toLowerCase();
+          if (detail.includes('private') || detail.includes('local') || detail.includes('unauthorized')) {
+            setError('This link appears potentially unsafe. Please provide the official registration page.');
+          } else if (detail.includes('resolve') || detail.includes('connection')) {
+            setError("We couldn't verify this link's safety. Please review the website and organizer before proceeding.");
+          } else {
+            setError('Please enter a valid registration URL.');
+          }
+        } else if (err.status >= 500) {
+          setError('Something went wrong while submitting your hackathon. Please try again later.');
+        } else {
+          setError('Something went wrong while submitting your hackathon. Please try again later.');
+        }
+      } else if (err instanceof TypeError) {
+        setError("We couldn't connect to the server. Please check your connection and try again.");
+      } else {
+        setError('Something went wrong while submitting your hackathon. Please try again later.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -193,12 +318,17 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
             </div>
 
             {error && (
-              <div className="p-4 mb-6 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
-                {error}
+              <div
+                role="alert"
+                aria-live="polite"
+                className="flex items-start gap-2 p-4 mb-6 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700"
+              >
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-px" />
+                <span>{error}</span>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form onSubmit={handleSubmit} noValidate className="space-y-6">
               
               {/* Event Name & Organizer */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -208,13 +338,15 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
                   </label>
                   <input
                     type="text"
-                    required
                     name="title"
                     value={formData.title}
                     onChange={handleChange}
+                    aria-invalid={Boolean(fieldErrors.title)}
+                    aria-describedby={fieldErrors.title ? 'title-error' : undefined}
                     placeholder="e.g. Pune TechSprint 2026"
-                    className="w-full text-xs rounded-xl border border-slate-300 p-2.5 focus:border-brand-500"
+                    className={`w-full text-xs rounded-xl border p-2.5 focus:border-brand-500 ${fieldErrors.title ? 'border-rose-400' : 'border-slate-300'}`}
                   />
+                  {fieldErrors.title && <p id="title-error" className="text-[11px] text-rose-600 mt-1">{fieldErrors.title}</p>}
                 </div>
 
                 <div>
@@ -223,13 +355,15 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
                   </label>
                   <input
                     type="text"
-                    required
                     name="organizer"
                     value={formData.organizer}
                     onChange={handleChange}
+                    aria-invalid={Boolean(fieldErrors.organizer)}
+                    aria-describedby={fieldErrors.organizer ? 'organizer-error' : undefined}
                     placeholder="e.g. Pune Student Developer Club"
-                    className="w-full text-xs rounded-xl border border-slate-300 p-2.5 focus:border-brand-500"
+                    className={`w-full text-xs rounded-xl border p-2.5 focus:border-brand-500 ${fieldErrors.organizer ? 'border-rose-400' : 'border-slate-300'}`}
                   />
+                  {fieldErrors.organizer && <p id="organizer-error" className="text-[11px] text-rose-600 mt-1">{fieldErrors.organizer}</p>}
                 </div>
               </div>
 
@@ -240,14 +374,19 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
                 </label>
                 <input
                   type="url"
-                  required
                   name="official_url"
                   value={formData.official_url}
                   onChange={handleChange}
+                  aria-invalid={Boolean(fieldErrors.official_url)}
+                  aria-describedby={fieldErrors.official_url ? 'official-url-error' : 'official-url-guidance'}
                   placeholder="https://hackathon-website.org/register"
-                  className="w-full text-xs rounded-xl border border-slate-300 p-2.5 focus:border-brand-500"
+                  className={`w-full text-xs rounded-xl border p-2.5 focus:border-brand-500 ${fieldErrors.official_url ? 'border-rose-400' : 'border-slate-300'}`}
                 />
-                <span className="text-[11px] text-slate-400 mt-0.5 block">
+                {fieldErrors.official_url && <p id="official-url-error" className="text-[11px] text-rose-600 mt-1">{fieldErrors.official_url}</p>}
+                {!fieldErrors.official_url && formData.official_url && getUrlAssessment(formData.official_url).warning && (
+                  <p className="text-[11px] text-amber-700 mt-1">{getUrlAssessment(formData.official_url).warning}</p>
+                )}
+                <span id="official-url-guidance" className="text-[11px] text-slate-400 mt-0.5 block">
                   Students will be directed here when clicking 'Register'. Must begin with http:// or https://.
                 </span>
               </div>
@@ -258,14 +397,16 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
                   Description & Problem Themes <span className="text-rose-500">*</span>
                 </label>
                 <textarea
-                  required
                   rows={4}
                   name="description"
                   value={formData.description}
                   onChange={handleChange}
+                  aria-invalid={Boolean(fieldErrors.description)}
+                  aria-describedby={fieldErrors.description ? 'description-error' : undefined}
                   placeholder="Describe the hackathon objectives, format, judging criteria, and who should participate..."
-                  className="w-full text-xs rounded-xl border border-slate-300 p-2.5 focus:border-brand-500"
+                  className={`w-full text-xs rounded-xl border p-2.5 focus:border-brand-500 ${fieldErrors.description ? 'border-rose-400' : 'border-slate-300'}`}
                 />
+                {fieldErrors.description && <p id="description-error" className="text-[11px] text-rose-600 mt-1">{fieldErrors.description}</p>}
               </div>
 
               {/* Mode, Category, Prize */}
@@ -363,8 +504,15 @@ export const SubmitHackathonPage: React.FC<SubmitHackathonPageProps> = ({ onOpen
                     name="registration_deadline"
                     value={formData.registration_deadline}
                     onChange={handleChange}
-                    className="w-full text-xs rounded-xl border border-slate-300 p-2.5"
+                    aria-invalid={Boolean(fieldErrors.registration_deadline)}
+                    aria-describedby={fieldErrors.registration_deadline ? 'registration-deadline-error' : undefined}
+                    className={`w-full text-xs rounded-xl border p-2.5 ${fieldErrors.registration_deadline ? 'border-rose-400' : 'border-slate-300'}`}
                   />
+                  {fieldErrors.registration_deadline && (
+                    <p id="registration-deadline-error" className="text-[11px] text-rose-600 mt-1">
+                      {fieldErrors.registration_deadline}
+                    </p>
+                  )}
                 </div>
 
                 <div>

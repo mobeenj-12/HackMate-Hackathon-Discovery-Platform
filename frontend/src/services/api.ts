@@ -15,6 +15,49 @@ export const setAuthTokenGetter = (fn: () => string | null) => {
   authTokenGetter = fn;
 };
 
+function formatErrorDetail(detail: unknown): string | null {
+  if (typeof detail === 'string') {
+    return detail;
+  }
+
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === 'string') {
+          return item;
+        }
+        if (
+          item &&
+          typeof item === 'object' &&
+          'msg' in item &&
+          typeof item.msg === 'string'
+        ) {
+          return item.msg.replace(/^Value error,\s*/i, '');
+        }
+        return null;
+      })
+      .filter((message): message is string => Boolean(message));
+
+    if (messages.length > 0) {
+      return messages.join(' ');
+    }
+  }
+
+  return null;
+}
+
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(status: number, detail: unknown) {
+    super(formatErrorDetail(detail) ?? `Request failed (${status})`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = authTokenGetter();
   const headers: Record<string, string> = {
@@ -33,16 +76,16 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   });
 
   if (!response.ok) {
-    let errorDetail = `Request failed (${response.status})`;
+    let errorDetail: unknown = `Request failed (${response.status})`;
     try {
       const errorJson = await response.json();
       if (errorJson.detail) {
-        errorDetail = typeof errorJson.detail === 'string' ? errorJson.detail : JSON.stringify(errorJson.detail);
+        errorDetail = errorJson.detail;
       }
     } catch (_) {
       // fallback
     }
-    throw new Error(errorDetail);
+    throw new ApiError(response.status, errorDetail);
   }
 
   return response.json() as Promise<T>;
@@ -74,6 +117,8 @@ export const api = {
   getHackathonById: (id: string) => request<Hackathon>(`/hackathons/${id}`),
   submitHackathon: (data: any) =>
     request<Hackathon>('/hackathons', { method: 'POST', body: JSON.stringify(data) }),
+  deleteHackathon: (id: string) =>
+    request<{ status: string; message: string }>(`/hackathons/${id}`, { method: 'DELETE' }),
   reportHackathon: (id: string, data: { reason: string; details?: string }) =>
     request<{ status: string; message: string }>(`/hackathons/${id}/report`, {
       method: 'POST',

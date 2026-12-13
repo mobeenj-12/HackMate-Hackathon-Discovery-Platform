@@ -55,6 +55,7 @@ class HackathonResponse(HackathonBase):
     status: str
     status_label: str
     is_community_submitted: bool
+    is_owner: bool = False
     last_checked_at: Optional[datetime.datetime] = None
     created_at: datetime.datetime
     updated_at: datetime.datetime

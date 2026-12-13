@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect } from 'react';
 import { createClient, SupabaseClient, User as SupabaseUser } from '@supabase/supabase-js';
 import { StudentProfile } from '../types';
 import { api, setAuthTokenGetter } from '../services/api';
@@ -74,7 +74,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Set the global API token getter
-  useEffect(() => {
+  useLayoutEffect(() => {
     setAuthTokenGetter(() => token);
     if (token) {
       localStorage.setItem('hackmate_auth_token', token);
