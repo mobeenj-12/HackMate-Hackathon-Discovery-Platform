@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useLayoutEffect 
 import { createClient, SupabaseClient, User as SupabaseUser } from '@supabase/supabase-js';
 import { StudentProfile } from '../types';
 import { api, setAuthTokenGetter } from '../services/api';
+import { validatePassword } from '../utils/passwordValidation';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -164,6 +165,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signUpWithPassword = async (email: string, password: string, fullName: string) => {
+    const passwordCheck = validatePassword(password);
+    if (!passwordCheck.isValid) {
+      throw new Error(passwordCheck.errorMessage || 'Password does not meet security requirements.');
+    }
+
     setIsLoading(true);
     try {
       if (!supabase) {

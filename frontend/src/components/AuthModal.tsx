@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Lock, Mail, User as UserIcon, Sparkles } from 'lucide-react';
+import { X, Lock, Mail, User as UserIcon, Sparkles, Eye, EyeOff, CheckCircle2, Circle } from 'lucide-react';
 import { useAuth, DEMO_STUDENTS } from '../context/AuthContext';
+import { validatePassword } from '../utils/passwordValidation';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -17,15 +18,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [tab, setTab] = useState<'signin' | 'signup'>(defaultTab);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
+  const passwordValidation = validatePassword(password);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (tab === 'signup' && !passwordValidation.isValid) {
+      setError(passwordValidation.errorMessage);
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -179,15 +189,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
-                minLength={6}
+                minLength={tab === 'signup' ? 8 : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                className="w-full pl-9 pr-10 py-2 text-sm rounded-lg border border-slate-300 focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-2 p-0.5 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
+
+            {tab === 'signup' && (
+              <div className="mt-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                <p className="text-[11px] font-semibold text-slate-600 mb-1">
+                  Password must contain:
+                </p>
+                {passwordValidation.checks.map((rule) => (
+                  <div
+                    key={rule.key}
+                    className={`flex items-center gap-1.5 text-[11px] transition-colors ${
+                      rule.met ? 'text-emerald-700 font-medium' : 'text-slate-500'
+                    }`}
+                  >
+                    {rule.met ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <Circle className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                    )}
+                    <span>{rule.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <button

@@ -45,7 +45,9 @@ class Settings(BaseSettings):
 
     @field_validator("DATABASE_URL")
     @classmethod
-    def normalize_sqlite_database_path(cls, value: str) -> str:
+    def normalize_database_url(cls, value: str) -> str:
+        if value.startswith("postgres://"):
+            return "postgresql://" + value[len("postgres://"):]
         if value.startswith("sqlite:///") and value != "sqlite:///:memory:":
             relative_path = value[len("sqlite:///"):]
             path = Path(relative_path)
@@ -56,6 +58,8 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-# Add configured origin if not already in list
-if settings.FRONTEND_ORIGIN and settings.FRONTEND_ORIGIN not in settings.ALLOWED_ORIGINS:
-    settings.ALLOWED_ORIGINS.append(settings.FRONTEND_ORIGIN)
+# Add configured origin(s) if not already in list (strip trailing slashes for CORS exact match)
+for origin in settings.FRONTEND_ORIGIN.split(","):
+    cleaned_origin = origin.strip().rstrip("/")
+    if cleaned_origin and cleaned_origin not in settings.ALLOWED_ORIGINS:
+        settings.ALLOWED_ORIGINS.append(cleaned_origin)
