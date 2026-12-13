@@ -555,12 +555,12 @@ def seed_database_if_empty(db: Session, force_refresh_hackathons: bool = False):
         db.flush()
         db.add(TeamMember(id=str(uuid.uuid4()), team_id=team_4.id, user_id=student_1.id, role="leader"))
 
-    # Team 5: KAVACH Cybersecurity Hackathon - SentinelZero
+    # Team 5: IIT Delhi Tryst Hackathon - SentinelZero
     team_5 = db.query(Team).filter(Team.id == "team_kavach_sentinel").first()
     if not team_5:
         team_5 = Team(
             id="team_kavach_sentinel",
-            hackathon_id="kavach-cyber-hack-2026",
+            hackathon_id="iitd-tryst-hackathon",
             name="SentinelZero",
             description="Building an automated threat intelligence feed and vulnerability classifier for critical Indian infrastructure.",
             leader_id=student_3.id,
