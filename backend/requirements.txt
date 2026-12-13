@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
 SQLAlchemy
+psycopg[binary]
 psycopg2-binary
 pydantic-settings
 python-jose[cryptography]
